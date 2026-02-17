@@ -1,0 +1,8 @@
+mpesa:
+  daraja:
+    consumer-key: YJ9TYlOmGwCRDXqGQ64HfejNjt3qXlu0dlGmATx00Q54TEGl
+    consumer-secret: 1WUaKm5Hy4Z3TAkedTgAE1i8S2w1akYM675Uh3Z6GMrQjysAWz0OK9xUDkvynkOX
+    passkey: bfb279f9aa9bdbcf158e97dd...
+    business-shortcode: 174379
+    stk-push-callback-url: https://sneakiest-jaelynn-rainless.ngrok-free.dev
+    stk-push-url: https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest
