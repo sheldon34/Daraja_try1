@@ -1,96 +1,102 @@
 package com.example.daraja.Service;
 
 import com.example.daraja.Dto.AccessTokenResponse;
-import com.example.daraja.Dto.StkPushRequest;
-import com.example.daraja.Dto.StkPushResponse;
-import com.example.daraja.Utils.DarajaUtils;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-import lombok.experimental.Helper;
+import com.example.daraja.Dto.STKPushRequest;
+import com.example.daraja.Dto.STKPushResponse;
+import com.example.daraja.Utils.Helper;
+import lombok.extern.slf4j.Slf4j;
 import okhttp3.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.rmi.RemoteException;
+
 @Service
-@NoArgsConstructor(force = true)
-@AllArgsConstructor
-@Data
+@Slf4j
 public class MpesaService {
-
-
     private final OkHttpClient okHttpClient;
     private final ObjectMapper objectMapper;
 
+    public MpesaService(OkHttpClient okHttpClient, ObjectMapper objectMapper) {
+        this.okHttpClient = okHttpClient;
+        this.objectMapper = objectMapper;
+    }
     @Value("${mpesa.daraja.consumer-key}")
     private String consumerKey;
     @Value("${mpesa.daraja.consumer-secret}")
     private String consumerSecret;
     @Value("${mpesa.daraja.business-shortcode}")
     private String businessShortCode;
-    @Value("${mpesa.daraja.consumer-secret}")
-    private String passkey;
     @Value("${mpesa.daraja.stk-push-callback-url}")
     private String stkPushCallbackUrl;
     @Value("${mpesa.daraja.stk-push-url}")
     private String stkPushUrl;
+    @Value("${mpesa.daraja.passkey}")
+    private String passkey;
+
+public AccessTokenResponse generateAccessToken() throws IOException{
+    String credentials = Credentials.basic(consumerKey,consumerSecret);
+    Request request = new Request.Builder()
+            .url("https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials")
+            .get()
+            .addHeader("Authorization", credentials)
+            .build();
 
 
+    try (Response response = okHttpClient.newCall(request).execute()){
+        if(!response.isSuccessful()){
+            throw  new IOException("Failed  to generate access token");
 
-    public AccessTokenResponse generateAccessToken() throws IOException {
-        String credentials = Credentials.basic(consumerKey, consumerSecret);
-        Request request = new Request.Builder()
-                .url("https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials")
-                .get()
-                .addHeader("Authorization", credentials)
-                .build();
-        try (Response response = okHttpClient.newCall(request).execute()) {
-            if (!response.isSuccessful()) {
-                throw new IOException("Failed to generate access token");
-            }
-            return objectMapper.readValue(response.body().string(), AccessTokenResponse.class);
         }
+        return objectMapper.readValue(response.body().string(),AccessTokenResponse.class);
+
+    }catch (Exception e){
+        throw  new RemoteException(e.getMessage());
     }
+}
 
+    public STKPushResponse initiateSTKPush(String phoneNumber, String amount) throws IOException {
+        if (phoneNumber == null || phoneNumber.isBlank()) {
+            throw new IllegalArgumentException("Phone number is required ");
 
-
-    public StkPushResponse initiateSTKPush(String phoneNumber, String amount) throws IOException {
+        }
         phoneNumber = phoneNumber.startsWith("0") ? phoneNumber.replaceFirst("0", "254") : phoneNumber;
+
         AccessTokenResponse accessTokenResponse = generateAccessToken();
-        String timestamp = DarajaUtils.timestamp();
-        String password = DarajaUtils.toBase64(businessShortCode + passkey + timestamp);
 
-        StkPushRequest stkPushRequest = new StkPushRequest(
-                businessShortCode,
-                password,
-                timestamp,
-                "CustomerPayBillOnline",
-                amount,
-                phoneNumber,
-                businessShortCode,
-                phoneNumber,
-                stkPushCallbackUrl,
-                "Test",
-                "Test"
+        String token = accessTokenResponse.getAccessToken();
+        String timestamp = Helper.getTimestamp();
+        String password = Helper.toBase64(businessShortCode + passkey + timestamp);
+        STKPushRequest stkPushRequest = new STKPushRequest(
+                businessShortCode, password, timestamp, "CustomerPayBillOnline", amount,
+                phoneNumber, businessShortCode, phoneNumber, stkPushCallbackUrl, "Test", "Test"
         );
-
         String jsonRequest = objectMapper.writeValueAsString(stkPushRequest);
         RequestBody requestBody = RequestBody.create(jsonRequest, MediaType.parse("application/json"));
+
         Request request = new Request.Builder()
                 .url(stkPushUrl)
                 .post(requestBody)
-                .addHeader("Authorization", "Bearer " + accessTokenResponse.getAccessToken())
-                .addHeader("Content-Type", "application/json")
-                .build();
+                .addHeader("Authorization","Bearer " + token)
+//                .addHeader("Content-Type", "application/json")
 
-        try (Response response = okHttpClient.newCall(request).execute()) {
-            if (!response.isSuccessful()) {
-                throw new IOException("Failed to initiate STK push");
+                .build();
+log.warn("Access toke: {}",token);
+
+        try(Response response = okHttpClient.newCall(request).execute()){
+            String responseBody = response.body() !=null
+                    ? response.body().string() : "{}";
+            log.info("STK Push  status: {}", response.code());
+            log.info("STK Push RAW response: {}", responseBody);            if (!response.isSuccessful()){
+                throw  new RuntimeException("Failed to initiate STK  push"+responseBody);
+
             }
-            return objectMapper.readValue(response.body().string(), StkPushResponse.class);
+          return objectMapper.readValue(responseBody,STKPushResponse.class);
         }
     }
+
+
+
 }
